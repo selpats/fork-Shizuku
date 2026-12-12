@@ -8,6 +8,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.SystemProperties
+import android.provider.Settings
 import moe.shizuku.manager.ShizukuApplication
 import moe.shizuku.manager.ShizukuSettings
 import com.topjohnwu.superuser.Shell
@@ -55,5 +56,43 @@ object EnvironmentUtils {
         val network = cm.activeNetwork ?: return false
         val capabilities = cm.getNetworkCapabilities(network) ?: return false
         return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    /**
+     * Starting with Android 17 (API 37), the framework returns a redacted value ("0") for
+     * [Settings.Global.ADB_ENABLED] and [Settings.Global.DEVELOPMENT_SETTINGS_ENABLED] to
+     * third-party apps (`@Readable(redactedValue = "0")`), so these settings can no longer
+     * be trusted to tell whether USB debugging / developer options are on.
+     */
+    fun isAdbSettingsRedacted(): Boolean = Build.VERSION.SDK_INT >= 37
+
+    /**
+     * Whether ADB (USB or wireless debugging) is enabled.
+     *
+     * On Android 17+ the settings value is redacted, so fall back to other signals and
+     * assume it's enabled when we can't tell: the following connection attempt will
+     * report a real error if it isn't.
+     */
+    fun isAdbEnabled(context: Context): Boolean {
+        val cr = context.contentResolver
+        if (Settings.Global.getInt(cr, Settings.Global.ADB_ENABLED, 0) != 0) return true
+        if (!isAdbSettingsRedacted()) return false
+
+        if (Settings.Global.getInt(cr, "adb_wifi_enabled", 0) != 0) return true
+        return when (runCatching { SystemProperties.get("init.svc.adbd", "") }.getOrDefault("")) {
+            "running" -> true
+            "stopped" -> false
+            else -> true
+        }
+    }
+
+    /**
+     * Whether developer options are enabled. Assumed enabled on Android 17+, where the
+     * settings value is redacted for third-party apps.
+     */
+    fun isDeveloperOptionsEnabled(context: Context): Boolean {
+        return runCatching {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 0
+        }.getOrDefault(true) || isAdbSettingsRedacted()
     }
 }

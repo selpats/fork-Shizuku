@@ -77,9 +77,7 @@ sealed class SettingsPage(
 
         companion object {
             fun isDeveloperOptionsEnabled(context: Context): Boolean {
-                return runCatching {
-                    Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 0
-                }.getOrDefault(true)
+                return EnvironmentUtils.isDeveloperOptionsEnabled(context)
             }
 
             fun showDeveloperOptionsDisabledDialog(context: Context) {
